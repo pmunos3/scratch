@@ -10,6 +10,7 @@
   "Redo": "Redo",
   "Reset the text size": "Reset the text size",
   "Show or hide the shortcuts": "Show or hide the shortcuts",
+  "%Ln words": { "one": "%Ln word", "other": "%Ln words" },
   "Start typing. Everything is saved.": "Start typing. Everything is saved.",
   "Underline the selection": "Underline the selection",
   "Undo": "Undo"

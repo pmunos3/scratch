@@ -10,6 +10,7 @@
   "Redo": "Gentag",
   "Reset the text size": "Nulstil tekststørrelsen",
   "Show or hide the shortcuts": "Vis eller skjul genvejene",
+  "%Ln words": { "one": "%Ln ord", "other": "%Ln ord" },
   "Start typing. Everything is saved.": "Skriv løs. Alt bliver gemt.",
   "Underline the selection": "Understreg markeringen",
   "Undo": "Fortryd"

@@ -51,6 +51,18 @@ ApplicationWindow {
         LayoutMirroring.childrenInherit: true
 
         Label {
+            id: wordCountLabel
+            objectName: "wordCountLabel"
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            anchors.margins: 12
+            text: qsTr("%Ln words", "", pad.wordCount)
+            color: theme.foreground
+            opacity: 0.4
+            font.pixelSize: 12
+        }
+
+        Label {
             id: hint
             objectName: "hint"
             anchors.right: parent.right
@@ -84,6 +96,14 @@ ApplicationWindow {
                 // the other does not react.
                 property bool syncing: false
 
+                // Live word count. `getText` with RichText strips the markup,
+                // so one Unicode-aware split counts what the writer sees.
+                property int wordCount: 0
+                function updateWordCount() {
+                    var plain = getText(0, length).trim()
+                    wordCount = plain.length === 0 ? 0 : plain.split(/\s+/).length
+                }
+
                 Component.onCompleted: {
                     syncing = true
                     text = backend.html
@@ -91,6 +111,7 @@ ApplicationWindow {
                     // it so the first Ctrl+Z does not wipe the pad.
                     formatter.clearUndoStack(pad.textDocument)
                     syncing = false
+                    updateWordCount()
                 }
 
                 Connections {
@@ -114,6 +135,7 @@ ApplicationWindow {
                     syncing = true
                     backend.setHtml(getFormattedText(0, length, TextEdit.RichText))
                     syncing = false
+                    updateWordCount()
                 }
 
                 function insertTimestamp() {
