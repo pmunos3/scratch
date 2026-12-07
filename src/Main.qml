@@ -36,9 +36,24 @@ ApplicationWindow {
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
+        // A dim hint in the bottom corner so the shortcuts key is one glance
+        // away. Sits outside the ScrollView so the text never writes over it.
+        Label {
+            id: hint
+            objectName: "hint"
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 12
+            text: qsTr("F1 — Shortcuts")
+            color: theme.foreground
+            opacity: 0.4
+            font.pixelSize: 12
+        }
+
         ScrollView {
             anchors.fill: parent
             anchors.margins: 16
+            anchors.bottomMargin: 36
             clip: true
 
             TextArea {
