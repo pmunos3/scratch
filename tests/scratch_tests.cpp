@@ -516,6 +516,17 @@ private slots:
         QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
         QTRY_COMPARE(backend.fontSize(), 16);
 
+        // undo() on the pad steps back; redo() puts it back. The window
+        // shortcuts call these same methods.
+        QTRY_VERIFY(pad->property("canUndo").toBool());
+        const QString beforeUndo = backend.html();
+        QMetaObject::invokeMethod(pad, "undo");
+        QTRY_VERIFY(backend.html() != beforeUndo);
+        const QString afterUndo = backend.html();
+        QVERIFY(pad->property("canRedo").toBool());
+        QMetaObject::invokeMethod(pad, "redo");
+        QTRY_VERIFY(backend.html() != afterUndo);
+
         // Ctrl+K clears, both in QML and in the backend.
         QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
         QTRY_COMPARE(backend.html(), QString());

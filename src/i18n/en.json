@@ -7,8 +7,10 @@
   "Italic the selection": "Italic the selection",
   "Larger or smaller text": "Larger or smaller text",
   "Quit": "Quit",
+  "Redo": "Redo",
   "Reset the text size": "Reset the text size",
   "Show or hide the shortcuts": "Show or hide the shortcuts",
   "Start typing. Everything is saved.": "Start typing. Everything is saved.",
-  "Underline the selection": "Underline the selection"
+  "Underline the selection": "Underline the selection",
+  "Undo": "Undo"
 }

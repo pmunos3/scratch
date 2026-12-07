@@ -51,3 +51,9 @@ void Formatter::toggleUnderline(QQuickTextDocument *doc, int start, int end) {
     f.setFontUnderline(!c.charFormat().fontUnderline());
     c.mergeCharFormat(f);
 }
+
+void Formatter::clearUndoStack(QQuickTextDocument *doc) {
+    if (!doc || !doc->textDocument())
+        return;
+    doc->textDocument()->clearUndoRedoStacks();
+}

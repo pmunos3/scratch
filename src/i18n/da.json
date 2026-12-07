@@ -7,8 +7,10 @@
   "Italic the selection": "Kursiv på markeringen",
   "Larger or smaller text": "Større eller mindre tekst",
   "Quit": "Afslut",
+  "Redo": "Gentag",
   "Reset the text size": "Nulstil tekststørrelsen",
   "Show or hide the shortcuts": "Vis eller skjul genvejene",
   "Start typing. Everything is saved.": "Skriv løs. Alt bliver gemt.",
-  "Underline the selection": "Understreg markeringen"
+  "Underline the selection": "Understreg markeringen",
+  "Undo": "Fortryd"
 }

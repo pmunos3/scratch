@@ -16,6 +16,7 @@ Every desktop has a text file you keep open "just to paste a thing into." Scratc
 
 | Key                   | Action                                   |
 | --------------------- | ---------------------------------------- |
+| Ctrl + Z / Ctrl + Shift + Z | Undo / redo                        |
 | Ctrl + B / Ctrl + I / Ctrl + U | Bold / italic / underline the selection |
 | Ctrl + F              | Cycle sans → serif → monospace           |
 | Ctrl + = / Ctrl + -   | Larger / smaller text                    |

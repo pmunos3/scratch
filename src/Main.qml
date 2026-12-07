@@ -40,6 +40,11 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+-"; onActivated: backend.bumpFontSize(-2) }
     Shortcut { sequence: "Ctrl+0"; onActivated: backend.resetFontSize() }
 
+    // Undo and redo. The TextArea's QTextDocument keeps its own stack; the
+    // Shortcuts call it even when focus is somewhere else in the window.
+    Shortcut { sequences: [StandardKey.Undo]; onActivated: pad.undo() }
+    Shortcut { sequences: [StandardKey.Redo]; onActivated: pad.redo() }
+
     Item {
         anchors.fill: parent
         LayoutMirroring.enabled: win.rightToLeft
@@ -82,6 +87,9 @@ ApplicationWindow {
                 Component.onCompleted: {
                     syncing = true
                     text = backend.html
+                    // Setting text pushes one entry onto the undo stack; drop
+                    // it so the first Ctrl+Z does not wipe the pad.
+                    formatter.clearUndoStack(pad.textDocument)
                     syncing = false
                 }
 
@@ -97,10 +105,15 @@ ApplicationWindow {
                 }
 
                 // Function form silences Qt 6.12's "too many arguments"
-                // warning on `textChanged`.
+                // warning on `textChanged`. Guard the push so the backend's
+                // own htmlChanged signal (fired synchronously below) does not
+                // drive a re-set of this pad, which would reparse the HTML
+                // and nuke the undo stack.
                 onTextChanged: function () {
                     if (syncing) return
+                    syncing = true
                     backend.setHtml(getFormattedText(0, length, TextEdit.RichText))
+                    syncing = false
                 }
 
                 function insertTimestamp() {
@@ -130,6 +143,8 @@ ApplicationWindow {
 
             Repeater {
                 model: [
+                    { keys: "Ctrl+Z", action: qsTr("Undo") },
+                    { keys: "Ctrl+Shift+Z", action: qsTr("Redo") },
                     { keys: "Ctrl+B", action: qsTr("Bold the selection") },
                     { keys: "Ctrl+I", action: qsTr("Italic the selection") },
                     { keys: "Ctrl+U", action: qsTr("Underline the selection") },
