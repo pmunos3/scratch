@@ -6,26 +6,38 @@
 #include <QLocale>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QStringList>
 
 namespace {
 
-QString defaultStorageDir() {
-    // One persistent pad per user. AppLocalDataLocation picks the right
-    // folder on this desktop (~/.local/share/scratch on Omarchy), with a
-    // home-relative fallback for the rare case it returns nothing.
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    return dir.isEmpty() ? QDir::homePath() + "/.local/share/scratch" : dir;
+QString defaultDir() {
+    const QString d = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    return d.isEmpty() ? QDir::homePath() + "/.local/share/scratch" : d;
+}
+
+// What an older version of Scratch wrote: plain text, one line per line.
+// Wrap each line as an escaped paragraph so nothing is lost or re-interpreted.
+QString plainToHtml(const QString &plain) {
+    QString body;
+    for (const QString &line : plain.split('\n'))
+        body += "<p>" + line.toHtmlEscaped() + "</p>";
+    return body;
 }
 
 } // namespace
 
 Backend::Backend(const QString &storageDir, QObject *parent) : QObject(parent) {
-    const QString dir = storageDir.isEmpty() ? defaultStorageDir() : storageDir;
-    QDir().mkpath(dir);
-    m_path = dir + "/scratchpad.txt";
+    m_dir = storageDir.isEmpty() ? defaultDir() : storageDir;
+    QDir().mkpath(m_dir);
+    m_path = m_dir + "/scratchpad.html";
+    m_oldPath = m_dir + "/scratchpad.txt";
 
-    // A rush of keys turns into one atomic save, not dozens, by waiting out
-    // the typing before writing.
+    // A tiny INI file beside the pad for the font prefs. Keeping it per
+    // storage directory means the tests get their own settings for free.
+    m_settings = new QSettings(m_dir + "/settings.ini", QSettings::IniFormat, this);
+    m_fontFamily = m_settings->value("fontFamily", QStringLiteral("sans-serif")).toString();
+    m_fontSize = qBound(8, m_settings->value("fontSize", 16).toInt(), 48);
+
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(300);
     connect(&m_saveTimer, &QTimer::timeout, this, &Backend::save);
@@ -35,21 +47,53 @@ Backend::Backend(const QString &storageDir, QObject *parent) : QObject(parent) {
 
 Backend::~Backend() { flush(); }
 
-void Backend::setText(const QString &text) {
-    if (m_text == text)
+void Backend::setHtml(const QString &html) {
+    if (m_html == html)
         return;
-    m_text = text;
-    emit textChanged();
+    m_html = html;
+    emit htmlChanged();
     m_saveTimer.start();
 }
 
+void Backend::setFontFamily(const QString &family) {
+    if (m_fontFamily == family)
+        return;
+    m_fontFamily = family;
+    m_settings->setValue("fontFamily", family);
+    m_settings->sync();
+    emit fontFamilyChanged();
+}
+
+void Backend::cycleFontFamily() {
+    static const QStringList families{
+        QStringLiteral("sans-serif"),
+        QStringLiteral("serif"),
+        QStringLiteral("monospace"),
+    };
+    const int i = families.indexOf(m_fontFamily);
+    setFontFamily(families.value((i + 1) % families.size()));
+}
+
+void Backend::setFontSize(int size) {
+    size = qBound(8, size, 48);
+    if (m_fontSize == size)
+        return;
+    m_fontSize = size;
+    m_settings->setValue("fontSize", size);
+    m_settings->sync();
+    emit fontSizeChanged();
+}
+
+void Backend::bumpFontSize(int delta) { setFontSize(m_fontSize + delta); }
+void Backend::resetFontSize() { setFontSize(16); }
+
 void Backend::clear() {
-    setText(QString());
+    setHtml(QString());
     flush();
 }
 
 QString Backend::timestamp() const {
-    // Through QLocale so the Omarchy language picks the format: Danish gets
+    // Through QLocale so the picked language sets the format: Danish gets
     // Danish months and 24-hour time, English gets its own.
     return QLocale().toString(QDateTime::currentDateTime(), QLocale::ShortFormat);
 }
@@ -64,18 +108,24 @@ void Backend::flush() {
 void Backend::load() {
     QFile file(m_path);
     if (file.open(QIODevice::ReadOnly)) {
-        m_text = QString::fromUtf8(file.readAll());
-        emit textChanged();
+        m_html = QString::fromUtf8(file.readAll());
+        emit htmlChanged();
+        return;
+    }
+    // Pads written by the plain-text version keep working: read, wrap, save.
+    QFile old(m_oldPath);
+    if (old.open(QIODevice::ReadOnly)) {
+        m_html = plainToHtml(QString::fromUtf8(old.readAll()));
+        emit htmlChanged();
+        save();
     }
 }
 
 void Backend::save() {
-    // setDirectWriteFallback(false) means a folder we can't write a temp file
-    // in fails the save rather than truncating the pad in place.
     QSaveFile file(m_path);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly))
         return;
-    file.write(m_text.toUtf8());
+    file.write(m_html.toUtf8());
     file.commit();
 }

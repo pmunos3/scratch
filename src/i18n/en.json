@@ -1,8 +1,14 @@
 {
+  "Bold the selection": "Bold the selection",
   "Clear the pad": "Clear the pad",
+  "Cycle sans, serif, monospace": "Cycle sans, serif, monospace",
   "F1 — Shortcuts": "F1 — Shortcuts",
   "Insert the current date and time": "Insert the current date and time",
+  "Italic the selection": "Italic the selection",
+  "Larger or smaller text": "Larger or smaller text",
   "Quit": "Quit",
+  "Reset the text size": "Reset the text size",
   "Show or hide the shortcuts": "Show or hide the shortcuts",
-  "Start typing. Everything is saved.": "Start typing. Everything is saved."
+  "Start typing. Everything is saved.": "Start typing. Everything is saved.",
+  "Underline the selection": "Underline the selection"
 }

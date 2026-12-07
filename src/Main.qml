@@ -20,10 +20,7 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
 
-    // Scratch is a typing app: a text field keeps focus most of the time, so
-    // no single key is a shortcut. Help moves to F1, quit and close to Ctrl.
-    // Two Shortcuts, not a `sequences` array, so the offscreen look tool can
-    // open the help popup through `--keys F1`.
+    // Two separate Shortcuts so the offscreen look tool can open help with --keys F1.
     Shortcut { sequence: "F1"; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Ctrl+?"; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
@@ -31,13 +28,23 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+K"; onActivated: backend.clear() }
     Shortcut { sequence: "Ctrl+D"; onActivated: pad.insertTimestamp() }
 
+    // Text formatting on the selection.
+    Shortcut { sequence: "Ctrl+B"; onActivated: formatter.toggleBold(pad.textDocument, pad.selectionStart, pad.selectionEnd) }
+    Shortcut { sequence: "Ctrl+I"; onActivated: formatter.toggleItalic(pad.textDocument, pad.selectionStart, pad.selectionEnd) }
+    Shortcut { sequence: "Ctrl+U"; onActivated: formatter.toggleUnderline(pad.textDocument, pad.selectionStart, pad.selectionEnd) }
+
+    // Font family and size.
+    Shortcut { sequence: "Ctrl+F"; onActivated: backend.cycleFontFamily() }
+    // Ctrl+= is what you get without holding Shift for +, and both arrive here.
+    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: backend.bumpFontSize(2) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: backend.bumpFontSize(-2) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: backend.resetFontSize() }
+
     Item {
         anchors.fill: parent
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
-        // A dim hint in the bottom corner so the shortcuts key is one glance
-        // away. Sits outside the ScrollView so the text never writes over it.
         Label {
             id: hint
             objectName: "hint"
@@ -59,24 +66,42 @@ ApplicationWindow {
             TextArea {
                 id: pad
                 objectName: "pad"
+                textFormat: TextEdit.RichText
                 wrapMode: TextEdit.Wrap
                 selectByMouse: true
                 focus: true
                 placeholderText: qsTr("Start typing. Everything is saved.")
-                font.pixelSize: 16
                 color: theme.foreground
+                font.family: backend.fontFamily
+                font.pixelSize: backend.fontSize
 
-                // A two-way bind would fight itself: write the backend out
-                // once, then sync each side on the other's change.
-                Component.onCompleted: text = backend.text
+                // Guard against a save-reload-save loop: when one side pushes,
+                // the other does not react.
+                property bool syncing: false
+
+                Component.onCompleted: {
+                    syncing = true
+                    text = backend.html
+                    syncing = false
+                }
+
                 Connections {
                     target: backend
-                    function onTextChanged() {
-                        if (pad.text !== backend.text)
-                            pad.text = backend.text
+                    function onHtmlChanged() {
+                        if (pad.syncing) return
+                        if (pad.text === backend.html) return
+                        pad.syncing = true
+                        pad.text = backend.html
+                        pad.syncing = false
                     }
                 }
-                onTextChanged: if (text !== backend.text) backend.text = text
+
+                // Function form silences Qt 6.12's "too many arguments"
+                // warning on `textChanged`.
+                onTextChanged: function () {
+                    if (syncing) return
+                    backend.setHtml(getFormattedText(0, length, TextEdit.RichText))
+                }
 
                 function insertTimestamp() {
                     insert(cursorPosition, backend.timestamp() + " ")
@@ -100,13 +125,17 @@ ApplicationWindow {
 
         ColumnLayout {
             spacing: 8
-            // A popup is not an Item and doesn't inherit the window's
-            // mirroring, so its content opts in.
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
 
             Repeater {
                 model: [
+                    { keys: "Ctrl+B", action: qsTr("Bold the selection") },
+                    { keys: "Ctrl+I", action: qsTr("Italic the selection") },
+                    { keys: "Ctrl+U", action: qsTr("Underline the selection") },
+                    { keys: "Ctrl+F", action: qsTr("Cycle sans, serif, monospace") },
+                    { keys: "Ctrl++ / Ctrl+-", action: qsTr("Larger or smaller text") },
+                    { keys: "Ctrl+0", action: qsTr("Reset the text size") },
                     { keys: "Ctrl+K", action: qsTr("Clear the pad") },
                     { keys: "Ctrl+D", action: qsTr("Insert the current date and time") },
                     { keys: "F1", action: qsTr("Show or hide the shortcuts") },
@@ -117,7 +146,7 @@ ApplicationWindow {
                     spacing: 24
 
                     Label {
-                        Layout.preferredWidth: 110
+                        Layout.preferredWidth: 150
                         text: modelData.keys
                         color: theme.accent
                         font.bold: true

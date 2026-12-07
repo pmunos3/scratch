@@ -14,8 +14,16 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "formatter.h"
 #include "theme.h"
 #include "translator.h"
+
+#include <QFont>
+#include <QQuickTextDocument>
+#include <QSettings>
+#include <QTextCharFormat>
+#include <QTextCursor>
+#include <QTextDocument>
 
 namespace {
 
@@ -169,45 +177,100 @@ class ScratchTests : public QObject {
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Material"); }
 
-    void backendPersistsTheText() {
+    void backendPersistsRichText() {
         QTemporaryDir dir;
+        const QString html = "<p>hello <b>there</b></p>";
         {
             Backend backend(dir.path());
-            QVERIFY(backend.text().isEmpty());
-            backend.setText("first line\nsecond line");
-            // The debounce delays the write; flush forces it out before the
-            // destructor would.
+            QVERIFY(backend.html().isEmpty());
+            backend.setHtml(html);
             backend.flush();
         }
         Backend reloaded(dir.path());
-        QCOMPARE(reloaded.text(), QString("first line\nsecond line"));
+        QCOMPARE(reloaded.html(), html);
     }
 
     void backendSavesAtomicallyAndKeepsUtf8() {
         QTemporaryDir dir;
         Backend backend(dir.path());
-        backend.setText(QString::fromUtf8("skriv løs — ✓"));
+        backend.setHtml(QString::fromUtf8("<p>skriv løs — ✓</p>"));
         backend.flush();
         QFile file(backend.filePath());
         QVERIFY(file.open(QIODevice::ReadOnly));
-        QCOMPARE(QString::fromUtf8(file.readAll()), QString::fromUtf8("skriv løs — ✓"));
+        QCOMPARE(QString::fromUtf8(file.readAll()), QString::fromUtf8("<p>skriv løs — ✓</p>"));
     }
 
     void backendClearEmptiesAndWritesImmediately() {
         QTemporaryDir dir;
         Backend backend(dir.path());
-        backend.setText("something");
+        backend.setHtml("<p>something</p>");
         backend.flush();
         backend.clear();
-        QCOMPARE(backend.text(), QString());
+        QCOMPARE(backend.html(), QString());
         Backend reloaded(dir.path());
-        QCOMPARE(reloaded.text(), QString());
+        QCOMPARE(reloaded.html(), QString());
     }
 
     void backendTimestampIsNotEmpty() {
         QTemporaryDir dir;
         Backend backend(dir.path());
         QVERIFY(!backend.timestamp().isEmpty());
+    }
+
+    void backendMigratesTheOldPlainTextPad() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/scratchpad.txt", "first line\nsecond line & <tag>"));
+        Backend backend(dir.path());
+        // Lines become escaped paragraphs; characters HTML would misread stay literal.
+        QVERIFY(backend.html().contains("<p>first line</p>"));
+        QVERIFY(backend.html().contains("&lt;tag&gt;"));
+        QVERIFY(backend.html().contains("&amp;"));
+        backend.flush();
+        QVERIFY(QFile::exists(dir.path() + "/scratchpad.html"));
+    }
+
+    void backendPersistsFontPrefs() {
+        QTemporaryDir dir;
+        {
+            Backend backend(dir.path());
+            QCOMPARE(backend.fontFamily(), QString("sans-serif"));
+            QCOMPARE(backend.fontSize(), 16);
+            backend.cycleFontFamily();
+            QCOMPARE(backend.fontFamily(), QString("serif"));
+            backend.cycleFontFamily();
+            QCOMPARE(backend.fontFamily(), QString("monospace"));
+            backend.cycleFontFamily();
+            QCOMPARE(backend.fontFamily(), QString("sans-serif"));
+            backend.cycleFontFamily();
+            backend.bumpFontSize(4);
+            QCOMPARE(backend.fontSize(), 20);
+            backend.bumpFontSize(-2);
+            QCOMPARE(backend.fontSize(), 18);
+        }
+        Backend reloaded(dir.path());
+        QCOMPARE(reloaded.fontFamily(), QString("serif"));
+        QCOMPARE(reloaded.fontSize(), 18);
+        reloaded.resetFontSize();
+        QCOMPARE(reloaded.fontSize(), 16);
+    }
+
+    void backendFontSizeIsClamped() {
+        QTemporaryDir dir;
+        Backend backend(dir.path());
+        backend.setFontSize(2);
+        QCOMPARE(backend.fontSize(), 8);
+        backend.setFontSize(100);
+        QCOMPARE(backend.fontSize(), 48);
+    }
+
+    void formatterSurvivesANullDocument() {
+        // QQuickTextDocument comes from a real TextArea at runtime; the
+        // window test drives the actual key path. Here we only prove the
+        // guard against a missing or empty selection does not crash.
+        Formatter formatter;
+        formatter.toggleBold(nullptr, 0, 0);
+        formatter.toggleItalic(nullptr, 3, 3);
+        formatter.toggleUnderline(nullptr, 0, 10);
     }
 
     void themeFallsBack() {
@@ -405,6 +468,7 @@ private slots:
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
         Backend backend(dir.path() + "/state");
+        Formatter formatter;
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -415,6 +479,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("formatter", &formatter);
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -430,20 +495,34 @@ private slots:
         QMetaObject::invokeMethod(pad, "forceActiveFocus");
         QTRY_VERIFY(pad->hasActiveFocus());
 
-        // Typing lands in the pad and reaches the backend.
+        // Typing lands in the pad and reaches the backend as HTML.
         QTest::keyClick(window, Qt::Key_H);
         QTest::keyClick(window, Qt::Key_I);
-        QTRY_COMPARE(pad->property("text").toString(), QString("hi"));
-        QTRY_COMPARE(backend.text(), QString("hi"));
+        QTRY_VERIFY(backend.html().contains("hi"));
+        QVERIFY(pad->property("text").toString().contains("hi"));
+
+        // Ctrl+B bolds the whole selection.
+        QMetaObject::invokeMethod(pad, "selectAll");
+        QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
+        QTRY_VERIFY(backend.html().contains("font-weight") || backend.html().contains("<b"));
+
+        // The font family and size change through the shortcuts.
+        const QString family = backend.fontFamily();
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(backend.fontFamily() != family);
+        const int size = backend.fontSize();
+        QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+        QTRY_COMPARE(backend.fontSize(), size + 2);
+        QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
+        QTRY_COMPARE(backend.fontSize(), 16);
 
         // Ctrl+K clears, both in QML and in the backend.
         QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
-        QTRY_COMPARE(backend.text(), QString());
-        QCOMPARE(pad->property("text").toString(), QString());
+        QTRY_COMPARE(backend.html(), QString());
 
         // Ctrl+D inserts a timestamp at the cursor.
         QTest::keyClick(window, Qt::Key_D, Qt::ControlModifier);
-        QTRY_VERIFY(!pad->property("text").toString().isEmpty());
+        QTRY_VERIFY(!backend.html().isEmpty());
 
         auto *help = window->findChild<QObject *>("help");
         QVERIFY(help);

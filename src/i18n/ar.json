@@ -1,8 +1,14 @@
 {
+  "Bold the selection": "تغميق التحديد",
   "Clear the pad": "امسح اللوحة",
+  "Cycle sans, serif, monospace": "تبديل بين sans و serif و monospace",
   "F1 — Shortcuts": "F1 — الاختصارات",
   "Insert the current date and time": "أدرج التاريخ والوقت الحاليين",
+  "Italic the selection": "إمالة التحديد",
+  "Larger or smaller text": "تكبير النص أو تصغيره",
   "Quit": "خروج",
+  "Reset the text size": "إعادة ضبط حجم النص",
   "Show or hide the shortcuts": "إظهار الاختصارات أو إخفاؤها",
-  "Start typing. Everything is saved.": "ابدأ الكتابة. كل شيء محفوظ."
+  "Start typing. Everything is saved.": "ابدأ الكتابة. كل شيء محفوظ.",
+  "Underline the selection": "تسطير التحديد"
 }
