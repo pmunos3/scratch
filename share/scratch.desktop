@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Scratch
+Name[da]=Scratch
+Comment=A persistent scratchpad
+Comment[da]=En blivende notesblok
+Exec=scratch
+Icon=scratch
+Terminal=false
+Categories=Utility;TextEditor;
+StartupWMClass=scratch
