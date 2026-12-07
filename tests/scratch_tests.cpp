@@ -254,6 +254,20 @@ private slots:
         QCOMPARE(reloaded.fontSize(), 16);
     }
 
+    void backendPersistsInversion() {
+        QTemporaryDir dir;
+        {
+            Backend backend(dir.path());
+            QVERIFY(!backend.inverted());
+            backend.toggleInverted();
+            QVERIFY(backend.inverted());
+        }
+        Backend reloaded(dir.path());
+        QVERIFY(reloaded.inverted());
+        reloaded.toggleInverted();
+        QVERIFY(!reloaded.inverted());
+    }
+
     void backendFontSizeIsClamped() {
         QTemporaryDir dir;
         Backend backend(dir.path());

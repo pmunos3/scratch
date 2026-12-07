@@ -11,12 +11,20 @@ ApplicationWindow {
     minimumHeight: 240
     visible: true
     title: "Scratch"
-    color: theme.background
 
-    Material.theme: theme.light ? Material.Light : Material.Dark
+    // Per-app inversion: Ctrl+T swaps light and dark locally, without
+    // changing Omarchy's own theme. The accent is left alone because it
+    // was tuned for the real theme.
+    readonly property bool effectiveLight: backend.inverted ? !theme.light : theme.light
+    readonly property color effectiveBackground: backend.inverted ? theme.foreground : theme.background
+    readonly property color effectiveForeground: backend.inverted ? theme.background : theme.foreground
+
+    color: effectiveBackground
+
+    Material.theme: effectiveLight ? Material.Light : Material.Dark
     Material.accent: theme.accent
-    Material.background: theme.background
-    Material.foreground: theme.foreground
+    Material.background: effectiveBackground
+    Material.foreground: effectiveForeground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
 
@@ -40,6 +48,9 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+-"; onActivated: backend.bumpFontSize(-2) }
     Shortcut { sequence: "Ctrl+0"; onActivated: backend.resetFontSize() }
 
+    // Flip light and dark for this app only.
+    Shortcut { sequence: "Ctrl+T"; onActivated: backend.toggleInverted() }
+
     // Undo and redo. The TextArea's QTextDocument keeps its own stack; the
     // Shortcuts call it even when focus is somewhere else in the window.
     Shortcut { sequences: [StandardKey.Undo]; onActivated: pad.undo() }
@@ -57,7 +68,7 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             anchors.margins: 12
             text: qsTr("%Ln words", "", pad.wordCount)
-            color: theme.foreground
+            color: win.effectiveForeground
             opacity: 0.4
             font.pixelSize: 12
         }
@@ -69,7 +80,7 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             anchors.margins: 12
             text: qsTr("F1 — Shortcuts")
-            color: theme.foreground
+            color: win.effectiveForeground
             opacity: 0.4
             font.pixelSize: 12
         }
@@ -88,7 +99,7 @@ ApplicationWindow {
                 selectByMouse: true
                 focus: true
                 placeholderText: qsTr("Start typing. Everything is saved.")
-                color: theme.foreground
+                color: win.effectiveForeground
                 font.family: backend.fontFamily
                 font.pixelSize: backend.fontSize
 
@@ -153,7 +164,7 @@ ApplicationWindow {
         focus: true
         padding: 24
         background: Rectangle {
-            color: theme.background
+            color: win.effectiveBackground
             border.color: theme.colors.selection
             radius: theme.radius
         }
@@ -173,6 +184,7 @@ ApplicationWindow {
                     { keys: "Ctrl+F", action: qsTr("Cycle sans, serif, monospace") },
                     { keys: "Ctrl++ / Ctrl+-", action: qsTr("Larger or smaller text") },
                     { keys: "Ctrl+0", action: qsTr("Reset the text size") },
+                    { keys: "Ctrl+T", action: qsTr("Flip light and dark") },
                     { keys: "Ctrl+K", action: qsTr("Clear the pad") },
                     { keys: "Ctrl+D", action: qsTr("Insert the current date and time") },
                     { keys: "F1", action: qsTr("Show or hide the shortcuts") },

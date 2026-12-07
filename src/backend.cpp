@@ -37,6 +37,7 @@ Backend::Backend(const QString &storageDir, QObject *parent) : QObject(parent) {
     m_settings = new QSettings(m_dir + "/settings.ini", QSettings::IniFormat, this);
     m_fontFamily = m_settings->value("fontFamily", QStringLiteral("sans-serif")).toString();
     m_fontSize = qBound(8, m_settings->value("fontSize", 16).toInt(), 48);
+    m_inverted = m_settings->value("inverted", false).toBool();
 
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(300);
@@ -86,6 +87,17 @@ void Backend::setFontSize(int size) {
 
 void Backend::bumpFontSize(int delta) { setFontSize(m_fontSize + delta); }
 void Backend::resetFontSize() { setFontSize(16); }
+
+void Backend::setInverted(bool inverted) {
+    if (m_inverted == inverted)
+        return;
+    m_inverted = inverted;
+    m_settings->setValue("inverted", inverted);
+    m_settings->sync();
+    emit invertedChanged();
+}
+
+void Backend::toggleInverted() { setInverted(!m_inverted); }
 
 void Backend::clear() {
     setHtml(QString());

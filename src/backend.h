@@ -13,6 +13,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString html READ html NOTIFY htmlChanged)
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY fontFamilyChanged)
     Q_PROPERTY(int fontSize READ fontSize WRITE setFontSize NOTIFY fontSizeChanged)
+    Q_PROPERTY(bool inverted READ inverted WRITE setInverted NOTIFY invertedChanged)
 
 public:
     explicit Backend(const QString &storageDir = {}, QObject *parent = nullptr);
@@ -33,6 +34,10 @@ public:
     Q_INVOKABLE void bumpFontSize(int delta);
     Q_INVOKABLE void resetFontSize();
 
+    bool inverted() const { return m_inverted; }
+    void setInverted(bool inverted);
+    Q_INVOKABLE void toggleInverted();
+
     Q_INVOKABLE void clear();
     Q_INVOKABLE QString timestamp() const;
     Q_INVOKABLE void flush();
@@ -43,6 +48,7 @@ signals:
     void htmlChanged();
     void fontFamilyChanged();
     void fontSizeChanged();
+    void invertedChanged();
 
 private:
     void load();
@@ -54,6 +60,7 @@ private:
     QString m_html;
     QString m_fontFamily = QStringLiteral("sans-serif");
     int m_fontSize = 16;
+    bool m_inverted = false;
     QTimer m_saveTimer;
     QSettings *m_settings = nullptr;
 };

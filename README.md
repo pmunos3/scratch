@@ -21,6 +21,7 @@ Every desktop has a text file you keep open "just to paste a thing into." Scratc
 | Ctrl + F              | Cycle sans → serif → monospace           |
 | Ctrl + = / Ctrl + -   | Larger / smaller text                    |
 | Ctrl + 0              | Reset the text size                      |
+| Ctrl + T              | Flip light and dark locally              |
 | Ctrl + K              | Clear the pad                            |
 | Ctrl + D              | Insert the current date and time         |
 | F1 or Ctrl + ?        | Show or hide the shortcuts popup         |
