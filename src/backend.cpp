@@ -3,10 +3,13 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QSaveFile>
 #include <QStandardPaths>
-#include <QStringList>
+#include <QUuid>
 
 namespace {
 
@@ -15,8 +18,6 @@ QString defaultDir() {
     return d.isEmpty() ? QDir::homePath() + "/.local/share/scratch" : d;
 }
 
-// What an older version of Scratch wrote: plain text, one line per line.
-// Wrap each line as an escaped paragraph so nothing is lost or re-interpreted.
 QString plainToHtml(const QString &plain) {
     QString body;
     for (const QString &line : plain.split('\n'))
@@ -24,16 +25,19 @@ QString plainToHtml(const QString &plain) {
     return body;
 }
 
+QString freshId() {
+    return QUuid::createUuid().toString(QUuid::WithoutBraces);
+}
+
 } // namespace
 
 Backend::Backend(const QString &storageDir, QObject *parent) : QObject(parent) {
     m_dir = storageDir.isEmpty() ? defaultDir() : storageDir;
     QDir().mkpath(m_dir);
-    m_path = m_dir + "/scratchpad.html";
-    m_oldPath = m_dir + "/scratchpad.txt";
+    m_padsDir = m_dir + "/pads";
+    QDir().mkpath(m_padsDir);
+    m_manifestPath = m_dir + "/pads.json";
 
-    // A tiny INI file beside the pad for the font prefs. Keeping it per
-    // storage directory means the tests get their own settings for free.
     m_settings = new QSettings(m_dir + "/settings.ini", QSettings::IniFormat, this);
     m_fontFamily = m_settings->value("fontFamily", QStringLiteral("sans-serif")).toString();
     m_fontSize = qBound(8, m_settings->value("fontSize", 16).toInt(), 48);
@@ -41,19 +45,123 @@ Backend::Backend(const QString &storageDir, QObject *parent) : QObject(parent) {
 
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(300);
-    connect(&m_saveTimer, &QTimer::timeout, this, &Backend::save);
+    connect(&m_saveTimer, &QTimer::timeout, this, &Backend::saveCurrentHtml);
 
     load();
 }
 
 Backend::~Backend() { flush(); }
 
+QString Backend::padPath(const QString &id) const {
+    return m_padsDir + "/" + id + ".html";
+}
+
+QStringList Backend::padNames() const {
+    QStringList names;
+    names.reserve(m_pads.size());
+    for (const Pad &p : m_pads)
+        names.append(p.name);
+    return names;
+}
+
+QString Backend::currentName() const {
+    return (m_currentIndex >= 0 && m_currentIndex < m_pads.size()) ? m_pads[m_currentIndex].name : QString();
+}
+
+QString Backend::html() const {
+    return (m_currentIndex >= 0 && m_currentIndex < m_pads.size()) ? m_pads[m_currentIndex].html : QString();
+}
+
 void Backend::setHtml(const QString &html) {
-    if (m_html == html)
+    if (m_currentIndex < 0 || m_currentIndex >= m_pads.size())
         return;
-    m_html = html;
+    if (m_pads[m_currentIndex].html == html)
+        return;
+    m_pads[m_currentIndex].html = html;
     emit htmlChanged();
     m_saveTimer.start();
+}
+
+void Backend::setCurrentIndex(int index) {
+    if (index < 0 || index >= m_pads.size() || index == m_currentIndex)
+        return;
+    // Any pending save belongs to the old pad; flush before switching so the
+    // in-memory current reflects what is on disk.
+    flush();
+    m_currentIndex = index;
+    emit currentIndexChanged();
+    emit htmlChanged();
+    saveManifest();
+}
+
+void Backend::newPad() {
+    Pad p;
+    p.id = freshId();
+    // Find the next free "Pad N".
+    int n = m_pads.size() + 1;
+    QStringList existing = padNames();
+    while (existing.contains(tr("Pad %1").arg(n)))
+        ++n;
+    p.name = tr("Pad %1").arg(n);
+    m_pads.append(p);
+    // Write an empty file so the pad exists on disk even before typing.
+    QSaveFile pf(padPath(p.id));
+    pf.setDirectWriteFallback(false);
+    if (pf.open(QIODevice::WriteOnly))
+        pf.commit();
+    emit padsChanged();
+    setCurrentIndex(m_pads.size() - 1);
+    // setCurrentIndex no-ops when the index is already current (only one pad);
+    // force an html signal so the window syncs.
+    if (m_pads.size() == 1) {
+        emit currentIndexChanged();
+        emit htmlChanged();
+    }
+    saveManifest();
+}
+
+void Backend::renamePad(int index, const QString &name) {
+    if (index < 0 || index >= m_pads.size())
+        return;
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty() || m_pads[index].name == trimmed)
+        return;
+    m_pads[index].name = trimmed;
+    emit padsChanged();
+    if (index == m_currentIndex)
+        emit currentIndexChanged();
+    saveManifest();
+}
+
+void Backend::deletePad(int index) {
+    if (index < 0 || index >= m_pads.size() || m_pads.size() == 1)
+        return;
+    flush();
+    QFile::remove(padPath(m_pads[index].id));
+    m_pads.remove(index);
+    // The current index shifts when we delete one before it, or past the end.
+    int newIndex = m_currentIndex;
+    if (index < m_currentIndex)
+        --newIndex;
+    if (newIndex >= m_pads.size())
+        newIndex = m_pads.size() - 1;
+    m_currentIndex = newIndex;
+    emit padsChanged();
+    emit currentIndexChanged();
+    emit htmlChanged();
+    saveManifest();
+}
+
+void Backend::nextPad() {
+    if (m_pads.size() < 2)
+        return;
+    setCurrentIndex((m_currentIndex + 1) % m_pads.size());
+}
+
+void Backend::prevPad() {
+    if (m_pads.size() < 2)
+        return;
+    setCurrentIndex((m_currentIndex - 1 + m_pads.size()) % m_pads.size());
 }
 
 void Backend::setFontFamily(const QString &family) {
@@ -105,39 +213,126 @@ void Backend::clear() {
 }
 
 QString Backend::timestamp() const {
-    // Through QLocale so the picked language sets the format: Danish gets
-    // Danish months and 24-hour time, English gets its own.
     return QLocale().toString(QDateTime::currentDateTime(), QLocale::ShortFormat);
 }
 
 void Backend::flush() {
     if (m_saveTimer.isActive()) {
         m_saveTimer.stop();
-        save();
+        saveCurrentHtml();
     }
 }
 
 void Backend::load() {
-    QFile file(m_path);
+    QFile file(m_manifestPath);
+    QString activeId;
     if (file.open(QIODevice::ReadOnly)) {
-        m_html = QString::fromUtf8(file.readAll());
-        emit htmlChanged();
-        return;
+        const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+        activeId = root.value("activeId").toString();
+        for (const QJsonValue &v : root.value("pads").toArray()) {
+            const QJsonObject o = v.toObject();
+            Pad p;
+            p.id = o.value("id").toString();
+            p.name = o.value("name").toString();
+            if (p.id.isEmpty() || p.name.isEmpty())
+                continue;
+            QFile pf(padPath(p.id));
+            if (pf.open(QIODevice::ReadOnly))
+                p.html = QString::fromUtf8(pf.readAll());
+            m_pads.append(p);
+        }
     }
-    // Pads written by the plain-text version keep working: read, wrap, save.
-    QFile old(m_oldPath);
-    if (old.open(QIODevice::ReadOnly)) {
-        m_html = plainToHtml(QString::fromUtf8(old.readAll()));
-        emit htmlChanged();
-        save();
+
+    migrateLegacyIfNeeded();
+
+    if (m_pads.isEmpty()) {
+        Pad p;
+        p.id = freshId();
+        p.name = tr("Scratch");
+        m_pads.append(p);
+        saveManifest();
+    }
+
+    m_currentIndex = 0;
+    if (!activeId.isEmpty()) {
+        for (int i = 0; i < m_pads.size(); ++i) {
+            if (m_pads[i].id == activeId) {
+                m_currentIndex = i;
+                break;
+            }
+        }
     }
 }
 
-void Backend::save() {
-    QSaveFile file(m_path);
+void Backend::migrateLegacyIfNeeded() {
+    // Old versions saved one pad to scratchpad.html. If the manifest did not
+    // name any pads, read that file as the user's first pad and keep the old
+    // one as a .bak so nothing can get lost.
+    if (!m_pads.isEmpty())
+        return;
+    const QString legacyHtmlPath = m_dir + "/scratchpad.html";
+    const QString legacyTxtPath = m_dir + "/scratchpad.txt";
+    QFile html(legacyHtmlPath);
+    QFile txt(legacyTxtPath);
+    Pad p;
+    p.id = freshId();
+    p.name = tr("Scratch");
+
+    if (html.open(QIODevice::ReadOnly)) {
+        p.html = QString::fromUtf8(html.readAll());
+        html.close();
+    } else if (txt.open(QIODevice::ReadOnly)) {
+        p.html = plainToHtml(QString::fromUtf8(txt.readAll()));
+        txt.close();
+    } else {
+        return;
+    }
+
+    QSaveFile pf(padPath(p.id));
+    pf.setDirectWriteFallback(false);
+    if (!pf.open(QIODevice::WriteOnly))
+        return;
+    pf.write(p.html.toUtf8());
+    pf.commit();
+    m_pads.append(p);
+
+    if (QFile::exists(legacyHtmlPath))
+        QFile::rename(legacyHtmlPath, legacyHtmlPath + ".bak");
+    if (QFile::exists(legacyTxtPath) && !QFile::exists(legacyHtmlPath))
+        QFile::rename(legacyTxtPath, legacyTxtPath + ".bak");
+
+    saveManifest();
+}
+
+void Backend::saveCurrentHtml() {
+    if (m_currentIndex < 0 || m_currentIndex >= m_pads.size())
+        return;
+    const Pad &p = m_pads[m_currentIndex];
+    QSaveFile file(padPath(p.id));
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly))
         return;
-    file.write(m_html.toUtf8());
+    file.write(p.html.toUtf8());
+    file.commit();
+}
+
+void Backend::saveManifest() {
+    QJsonArray arr;
+    for (const Pad &p : m_pads) {
+        QJsonObject o;
+        o["id"] = p.id;
+        o["name"] = p.name;
+        arr.append(o);
+    }
+    QJsonObject root;
+    root["pads"] = arr;
+    if (m_currentIndex >= 0 && m_currentIndex < m_pads.size())
+        root["activeId"] = m_pads[m_currentIndex].id;
+
+    QSaveFile file(m_manifestPath);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
     file.commit();
 }

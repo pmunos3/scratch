@@ -195,7 +195,10 @@ private slots:
         Backend backend(dir.path());
         backend.setHtml(QString::fromUtf8("<p>skriv løs — ✓</p>"));
         backend.flush();
-        QFile file(backend.filePath());
+        // One pad file in pads/ holds that text.
+        const QStringList files = QDir(backend.padsDirectory()).entryList({"*.html"}, QDir::Files);
+        QCOMPARE(files.size(), 1);
+        QFile file(backend.padsDirectory() + "/" + files.first());
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(file.readAll()), QString::fromUtf8("<p>skriv løs — ✓</p>"));
     }
@@ -221,12 +224,99 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(write(dir.path() + "/scratchpad.txt", "first line\nsecond line & <tag>"));
         Backend backend(dir.path());
-        // Lines become escaped paragraphs; characters HTML would misread stay literal.
+        // Migration turned the plain text into one named pad whose HTML has
+        // escaped paragraphs; the old file is kept as .bak so nothing is lost.
+        QCOMPARE(backend.padCount(), 1);
         QVERIFY(backend.html().contains("<p>first line</p>"));
         QVERIFY(backend.html().contains("&lt;tag&gt;"));
         QVERIFY(backend.html().contains("&amp;"));
-        backend.flush();
-        QVERIFY(QFile::exists(dir.path() + "/scratchpad.html"));
+        QVERIFY(!QFile::exists(dir.path() + "/scratchpad.txt"));
+        QVERIFY(QFile::exists(dir.path() + "/scratchpad.txt.bak"));
+        QCOMPARE(QDir(backend.padsDirectory()).entryList({"*.html"}, QDir::Files).size(), 1);
+    }
+
+    void backendMigratesTheOldRichTextPad() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/scratchpad.html", "<p>already <b>rich</b></p>"));
+        Backend backend(dir.path());
+        QCOMPARE(backend.padCount(), 1);
+        QCOMPARE(backend.html(), QString("<p>already <b>rich</b></p>"));
+        QVERIFY(!QFile::exists(dir.path() + "/scratchpad.html"));
+        QVERIFY(QFile::exists(dir.path() + "/scratchpad.html.bak"));
+    }
+
+    void backendStartsWithOnePadWhenEmpty() {
+        QTemporaryDir dir;
+        Backend backend(dir.path());
+        QCOMPARE(backend.padCount(), 1);
+        QCOMPARE(backend.currentIndex(), 0);
+        QVERIFY(backend.html().isEmpty());
+    }
+
+    void backendAddsRenamesAndPersistsNamedPads() {
+        QTemporaryDir dir;
+        {
+            Backend backend(dir.path());
+            backend.setHtml("<p>first</p>");
+            backend.newPad();
+            QCOMPARE(backend.padCount(), 2);
+            QCOMPARE(backend.currentIndex(), 1);
+            backend.setHtml("<p>second</p>");
+            backend.renamePad(0, "Journal");
+            backend.renamePad(1, "TODO");
+            backend.flush();
+        }
+        Backend reloaded(dir.path());
+        QCOMPARE(reloaded.padCount(), 2);
+        QCOMPARE(reloaded.padNames(), QStringList({"Journal", "TODO"}));
+        // Reloaded on the pad that was active before quitting.
+        QCOMPARE(reloaded.currentIndex(), 1);
+        QCOMPARE(reloaded.html(), QString("<p>second</p>"));
+        reloaded.setCurrentIndex(0);
+        QCOMPARE(reloaded.html(), QString("<p>first</p>"));
+    }
+
+    void backendSwitchesPadsAndLoadsEachOnesHtml() {
+        QTemporaryDir dir;
+        Backend backend(dir.path());
+        backend.setHtml("<p>a</p>");
+        backend.newPad();
+        backend.setHtml("<p>b</p>");
+        backend.newPad();
+        backend.setHtml("<p>c</p>");
+        backend.nextPad();
+        QCOMPARE(backend.currentIndex(), 0);
+        QCOMPARE(backend.html(), QString("<p>a</p>"));
+        backend.prevPad();
+        QCOMPARE(backend.currentIndex(), 2);
+        QCOMPARE(backend.html(), QString("<p>c</p>"));
+    }
+
+    void backendDeleteKeepsAtLeastOnePad() {
+        QTemporaryDir dir;
+        Backend backend(dir.path());
+        backend.deletePad(0);
+        // A single remaining pad cannot be deleted; the call is a no-op.
+        QCOMPARE(backend.padCount(), 1);
+
+        backend.newPad();
+        backend.setHtml("<p>b</p>");
+        backend.newPad();
+        backend.setHtml("<p>c</p>");
+        QCOMPARE(backend.padCount(), 3);
+        // Delete the current (last) one: index shifts back.
+        backend.deletePad(2);
+        QCOMPARE(backend.padCount(), 2);
+        QCOMPARE(backend.currentIndex(), 1);
+        QCOMPARE(backend.html(), QString("<p>b</p>"));
+    }
+
+    void backendRenameRejectsEmptyName() {
+        QTemporaryDir dir;
+        Backend backend(dir.path());
+        const QString before = backend.padNames().value(0);
+        backend.renamePad(0, "   ");
+        QCOMPARE(backend.padNames().value(0), before);
     }
 
     void backendPersistsFontPrefs() {

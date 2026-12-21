@@ -3,13 +3,26 @@
 #include <QObject>
 #include <QSettings>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
+#include <QVector>
 
-// The scratchpad's state: rich-text HTML, plus the font family and size the
-// user last picked. The document is autosaved; the font prefs persist to a
-// small QSettings file beside it.
+// One pad in the user's collection: a stable id (its filename), a display
+// name, and the HTML they have typed into it.
+struct Pad {
+    QString id;
+    QString name;
+    QString html;
+};
+
+// Holds every pad, which one is current, and the font / inverted preferences
+// shared across them. The current pad's HTML is debounced-saved; the manifest
+// is written out as soon as the list changes.
 class Backend : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QStringList padNames READ padNames NOTIFY padsChanged)
+    Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
+    Q_PROPERTY(QString currentName READ currentName NOTIFY currentIndexChanged)
     Q_PROPERTY(QString html READ html NOTIFY htmlChanged)
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY fontFamilyChanged)
     Q_PROPERTY(int fontSize READ fontSize WRITE setFontSize NOTIFY fontSizeChanged)
@@ -19,12 +32,21 @@ public:
     explicit Backend(const QString &storageDir = {}, QObject *parent = nullptr);
     ~Backend() override;
 
-    QString html() const { return m_html; }
-    // setHtml is Q_INVOKABLE rather than a WRITE on the property: QML pushes
-    // changes imperatively from the TextArea, so a value binding would fight
-    // the one-way sync.
+    QStringList padNames() const;
+    int currentIndex() const { return m_currentIndex; }
+    void setCurrentIndex(int index);
+    QString currentName() const;
+    QString html() const;
     Q_INVOKABLE void setHtml(const QString &html);
 
+    // Pad management.
+    Q_INVOKABLE void newPad();
+    Q_INVOKABLE void renamePad(int index, const QString &name);
+    Q_INVOKABLE void deletePad(int index);
+    Q_INVOKABLE void nextPad();
+    Q_INVOKABLE void prevPad();
+
+    // Font prefs.
     QString fontFamily() const { return m_fontFamily; }
     void setFontFamily(const QString &family);
     Q_INVOKABLE void cycleFontFamily();
@@ -34,17 +56,23 @@ public:
     Q_INVOKABLE void bumpFontSize(int delta);
     Q_INVOKABLE void resetFontSize();
 
+    // Light/dark inversion.
     bool inverted() const { return m_inverted; }
     void setInverted(bool inverted);
     Q_INVOKABLE void toggleInverted();
 
+    // Current-pad convenience.
     Q_INVOKABLE void clear();
     Q_INVOKABLE QString timestamp() const;
     Q_INVOKABLE void flush();
 
-    QString filePath() const { return m_path; }
+    // For tests.
+    QString padsDirectory() const { return m_padsDir; }
+    int padCount() const { return m_pads.size(); }
 
 signals:
+    void padsChanged();
+    void currentIndexChanged();
     void htmlChanged();
     void fontFamilyChanged();
     void fontSizeChanged();
@@ -52,12 +80,16 @@ signals:
 
 private:
     void load();
-    void save();
+    void saveCurrentHtml();
+    void saveManifest();
+    void migrateLegacyIfNeeded();
+    QString padPath(const QString &id) const;
 
     QString m_dir;
-    QString m_path;      // scratchpad.html
-    QString m_oldPath;   // scratchpad.txt — migrated on load if the only thing there
-    QString m_html;
+    QString m_padsDir;
+    QString m_manifestPath;
+    QVector<Pad> m_pads;
+    int m_currentIndex = 0;
     QString m_fontFamily = QStringLiteral("sans-serif");
     int m_fontSize = 16;
     bool m_inverted = false;
