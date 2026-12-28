@@ -25,9 +25,10 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
 
-    // Help, quit, close.
+    // Help, about, quit, close.
     Shortcut { sequence: "F1"; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Ctrl+?"; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: aboutDialog.opened ? aboutDialog.close() : aboutDialog.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+W"; onActivated: Qt.quit() }
 
@@ -58,8 +59,75 @@ ApplicationWindow {
     Shortcut { sequence: "F2"; onActivated: renameDialog.openFor(backend.currentIndex) }
     Shortcut { sequence: "Ctrl+Shift+Delete"; onActivated: { if (backend.padNames.length > 1) deleteDialog.openFor(backend.currentIndex) } }
 
-    RowLayout {
+    ColumnLayout {
         anchors.fill: parent
+        spacing: 0
+        LayoutMirroring.enabled: win.rightToLeft
+        LayoutMirroring.childrenInherit: true
+
+        // Title bar: app name + current pad + About button.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 40
+            color: Qt.rgba(win.effectiveForeground.r, win.effectiveForeground.g, win.effectiveForeground.b, 0.04)
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 8
+                spacing: 10
+
+                Image {
+                    source: "qrc:/scratch.svg"
+                    sourceSize.width: 22
+                    sourceSize.height: 22
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                }
+                Label {
+                    text: "Scratch"
+                    color: win.effectiveForeground
+                    font.bold: true
+                    font.pixelSize: 14
+                }
+                Label {
+                    visible: backend.currentName.length > 0
+                    text: "— " + backend.currentName
+                    color: win.effectiveForeground
+                    opacity: 0.6
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
+                Item { visible: backend.currentName.length === 0; Layout.fillWidth: true }
+
+                Button {
+                    objectName: "aboutButton"
+                    text: qsTr("About")
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    font.pixelSize: 12
+                    implicitHeight: 28
+                    Material.roundedScale: Math.min(4, theme.radius)
+                    onClicked: aboutDialog.open()
+                    ToolTip.text: qsTr("About Scratch (Ctrl+Shift+A)")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                }
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: Qt.rgba(win.effectiveForeground.r, win.effectiveForeground.g, win.effectiveForeground.b, 0.08)
+            }
+        }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         spacing: 0
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
@@ -248,6 +316,7 @@ ApplicationWindow {
             }
         }
     }
+    }
 
     // Help popup.
     Popup {
@@ -287,6 +356,7 @@ ApplicationWindow {
                     { keys: "Ctrl+K",            action: qsTr("Clear the pad") },
                     { keys: "Ctrl+D",            action: qsTr("Insert the current date and time") },
                     { keys: "F1",                action: qsTr("Show or hide the shortcuts") },
+                    { keys: "Ctrl+Shift+A",      action: qsTr("About Scratch") },
                     { keys: "Ctrl+Q",            action: qsTr("Quit") }
                 ]
                 delegate: RowLayout {
@@ -368,6 +438,103 @@ ApplicationWindow {
                     Material.roundedScale: theme.radius
                     onClicked: renameDialog.commit()
                 }
+            }
+        }
+    }
+
+    // About popup.
+    Popup {
+        id: aboutDialog
+        objectName: "aboutDialog"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        padding: 28
+        background: Rectangle {
+            color: win.effectiveBackground
+            border.color: theme.colors.selection
+            radius: theme.radius
+        }
+
+        ColumnLayout {
+            spacing: 14
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Image {
+                source: "qrc:/scratch.svg"
+                sourceSize.width: 96
+                sourceSize.height: 96
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 96
+                Layout.preferredHeight: 96
+            }
+
+            Label {
+                text: "Scratch"
+                color: win.effectiveForeground
+                font.bold: true
+                font.pixelSize: 20
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            Label {
+                text: qsTr("Version %1").arg(Qt.application.version)
+                color: win.effectiveForeground
+                opacity: 0.7
+                font.pixelSize: 13
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            Label {
+                text: qsTr("A persistent scratchpad for Omarchy.\nMany named pads in one window, autosaved.")
+                color: win.effectiveForeground
+                opacity: 0.8
+                font.pixelSize: 12
+                horizontalAlignment: Text.AlignHCenter
+                Layout.alignment: Qt.AlignHCenter
+                Layout.maximumWidth: 320
+                wrapMode: Text.WordWrap
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: Qt.rgba(win.effectiveForeground.r, win.effectiveForeground.g, win.effectiveForeground.b, 0.12)
+            }
+
+            RowLayout {
+                spacing: 10
+                Layout.alignment: Qt.AlignHCenter
+
+                Label {
+                    text: qsTr("Source:")
+                    color: win.effectiveForeground
+                    opacity: 0.6
+                    font.pixelSize: 12
+                }
+                Label {
+                    text: '<a href="https://github.com/pmunos3/scratch" style="color:' + theme.accent + '">github.com/pmunos3/scratch</a>'
+                    textFormat: Text.RichText
+                    onLinkActivated: (link) => Qt.openUrlExternally(link)
+                    font.pixelSize: 12
+                }
+            }
+
+            Label {
+                text: qsTr("MIT License · © omega23gamma")
+                color: win.effectiveForeground
+                opacity: 0.5
+                font.pixelSize: 11
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            Button {
+                text: qsTr("Close")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                Layout.alignment: Qt.AlignHCenter
+                onClicked: aboutDialog.close()
             }
         }
     }
