@@ -13,6 +13,7 @@ struct Pad {
     QString id;
     QString name;
     QString html;
+    bool pinned = false;
 };
 
 // Holds every pad, which one is current, and the font / inverted preferences
@@ -21,6 +22,7 @@ struct Pad {
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QStringList padNames READ padNames NOTIFY padsChanged)
+    Q_PROPERTY(QVariantList padPinned READ padPinned NOTIFY padsChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(QString currentName READ currentName NOTIFY currentIndexChanged)
     Q_PROPERTY(QString html READ html NOTIFY htmlChanged)
@@ -33,6 +35,7 @@ public:
     ~Backend() override;
 
     QStringList padNames() const;
+    QVariantList padPinned() const;
     int currentIndex() const { return m_currentIndex; }
     void setCurrentIndex(int index);
     QString currentName() const;
@@ -45,6 +48,8 @@ public:
     Q_INVOKABLE void deletePad(int index);
     Q_INVOKABLE void nextPad();
     Q_INVOKABLE void prevPad();
+    Q_INVOKABLE void togglePin(int index);
+    Q_INVOKABLE void movePad(int from, int to);
 
     // Font prefs.
     QString fontFamily() const { return m_fontFamily; }

@@ -58,6 +58,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: backend.prevPad() }
     Shortcut { sequence: "F2"; onActivated: renameDialog.openFor(backend.currentIndex) }
     Shortcut { sequence: "Ctrl+Shift+Delete"; onActivated: { if (backend.padNames.length > 1) deleteDialog.openFor(backend.currentIndex) } }
+    Shortcut { sequence: "Ctrl+Shift+P"; onActivated: backend.togglePin(backend.currentIndex) }
 
     ColumnLayout {
         anchors.fill: parent
@@ -195,17 +196,84 @@ ApplicationWindow {
                     boundsBehavior: Flickable.StopAtBounds
                     spacing: 2
 
-                    delegate: ItemDelegate {
+                    delegate: Item {
+                        id: padRow
                         required property int index
                         required property string modelData
                         width: ListView.view.width
-                        implicitHeight: 32
-                        text: modelData
-                        highlighted: index === backend.currentIndex
-                        focusPolicy: Qt.NoFocus
-                        Material.roundedScale: Math.min(4, theme.radius)
-                        onClicked: backend.currentIndex = index
-                        onDoubleClicked: renameDialog.openFor(index)
+                        height: 32
+                        z: dragArea.drag.active ? 2 : 1
+
+                        ItemDelegate {
+                            id: padItem
+                            anchors.fill: parent
+                            text: ""
+                            highlighted: padRow.index === backend.currentIndex
+                            focusPolicy: Qt.NoFocus
+                            Material.roundedScale: Math.min(4, theme.radius)
+                            onClicked: backend.currentIndex = padRow.index
+                            onDoubleClicked: renameDialog.openFor(padRow.index)
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 6
+                                spacing: 6
+
+                                Label {
+                                    text: "★"
+                                    color: theme.accent
+                                    font.pixelSize: 13
+                                    visible: backend.padPinned[padRow.index] === true
+                                }
+                                Label {
+                                    text: padRow.modelData
+                                    color: win.effectiveForeground
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                Button {
+                                    text: backend.padPinned[padRow.index] ? "★" : "☆"
+                                    flat: true
+                                    focusPolicy: Qt.NoFocus
+                                    implicitWidth: 22
+                                    implicitHeight: 22
+                                    padding: 0
+                                    visible: padItem.hovered || backend.padPinned[padRow.index]
+                                    opacity: backend.padPinned[padRow.index] ? 0.0 : 1.0
+                                    ToolTip.text: qsTr("Pin or unpin the pad (Ctrl+Shift+P)")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 400
+                                    contentItem: Label {
+                                        text: parent.text
+                                        color: theme.accent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    onClicked: backend.togglePin(padRow.index)
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: dragArea
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: 14
+                            cursorShape: Qt.SizeVerCursor
+                            drag.target: padItem
+                            drag.axis: Drag.YAxis
+                            drag.minimumY: -padRow.height
+                            drag.maximumY: padList.contentHeight
+                            onReleased: {
+                                var newIndex = Math.round(padItem.y / (padRow.height + padList.spacing))
+                                var target = Math.max(0, Math.min(padList.count - 1, padRow.index + newIndex))
+                                padItem.y = 0
+                                if (target !== padRow.index)
+                                    backend.movePad(padRow.index, target)
+                            }
+                        }
                     }
                 }
             }
@@ -344,6 +412,7 @@ ApplicationWindow {
                     { keys: "Ctrl+Shift+Tab",    action: qsTr("Previous pad") },
                     { keys: "F2",                action: qsTr("Rename the current pad") },
                     { keys: "Ctrl+Shift+Delete", action: qsTr("Delete the current pad") },
+                    { keys: "Ctrl+Shift+P",      action: qsTr("Pin or unpin the pad") },
                     { keys: "Ctrl+Z",            action: qsTr("Undo") },
                     { keys: "Ctrl+Shift+Z",      action: qsTr("Redo") },
                     { keys: "Ctrl+B",            action: qsTr("Bold the selection") },

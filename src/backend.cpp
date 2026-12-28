@@ -64,6 +64,14 @@ QStringList Backend::padNames() const {
     return names;
 }
 
+QVariantList Backend::padPinned() const {
+    QVariantList out;
+    out.reserve(m_pads.size());
+    for (const Pad &p : m_pads)
+        out.append(p.pinned);
+    return out;
+}
+
 QString Backend::currentName() const {
     return (m_currentIndex >= 0 && m_currentIndex < m_pads.size()) ? m_pads[m_currentIndex].name : QString();
 }
@@ -152,6 +160,78 @@ void Backend::deletePad(int index) {
     saveManifest();
 }
 
+void Backend::togglePin(int index) {
+    if (index < 0 || index >= m_pads.size())
+        return;
+    const QString activeId = (m_currentIndex >= 0 && m_currentIndex < m_pads.size())
+                                 ? m_pads[m_currentIndex].id
+                                 : QString();
+    Pad p = m_pads.takeAt(index);
+    p.pinned = !p.pinned;
+    // Pinned pads cluster at the top of the list; unpinning drops the pad to
+    // the top of the unpinned group, just below the last pinned one.
+    int insertAt = 0;
+    for (int i = 0; i < m_pads.size(); ++i) {
+        if (p.pinned ? !m_pads[i].pinned : m_pads[i].pinned)
+            continue;
+        if (p.pinned)
+            insertAt = i;
+        else
+            insertAt = i + 1;
+        if (p.pinned)
+            break;
+    }
+    if (p.pinned && insertAt == 0 && !m_pads.isEmpty() && m_pads.first().pinned) {
+        // All existing pads are pinned; append after them.
+        insertAt = m_pads.size();
+    }
+    m_pads.insert(insertAt, p);
+
+    // Restore the active pad by id so toggling pin never jumps you off the
+    // pad you were on.
+    if (!activeId.isEmpty()) {
+        for (int i = 0; i < m_pads.size(); ++i) {
+            if (m_pads[i].id == activeId) {
+                m_currentIndex = i;
+                break;
+            }
+        }
+    }
+    emit padsChanged();
+    emit currentIndexChanged();
+    saveManifest();
+}
+
+void Backend::movePad(int from, int to) {
+    if (from < 0 || from >= m_pads.size() || to < 0 || to >= m_pads.size() || from == to)
+        return;
+    // Drag-reorder stays within the pinned / unpinned group it started in; a
+    // drag across the boundary snaps to the nearest valid slot. This keeps
+    // pinned pads at the top without blocking drag inside a group.
+    const bool movingPinned = m_pads[from].pinned;
+    while (to > 0 && m_pads[to - (to > from ? 0 : 1)].pinned != movingPinned && to != from)
+        to += (to > from) ? -1 : 1;
+    if (from == to)
+        return;
+    const QString activeId = (m_currentIndex >= 0 && m_currentIndex < m_pads.size())
+                                 ? m_pads[m_currentIndex].id
+                                 : QString();
+    Pad p = m_pads.takeAt(from);
+    if (to > from) --to;
+    m_pads.insert(to, p);
+    if (!activeId.isEmpty()) {
+        for (int i = 0; i < m_pads.size(); ++i) {
+            if (m_pads[i].id == activeId) {
+                m_currentIndex = i;
+                break;
+            }
+        }
+    }
+    emit padsChanged();
+    emit currentIndexChanged();
+    saveManifest();
+}
+
 void Backend::nextPad() {
     if (m_pads.size() < 2)
         return;
@@ -234,6 +314,7 @@ void Backend::load() {
             Pad p;
             p.id = o.value("id").toString();
             p.name = o.value("name").toString();
+            p.pinned = o.value("pinned").toBool(false);
             if (p.id.isEmpty() || p.name.isEmpty())
                 continue;
             QFile pf(padPath(p.id));
@@ -322,6 +403,8 @@ void Backend::saveManifest() {
         QJsonObject o;
         o["id"] = p.id;
         o["name"] = p.name;
+        if (p.pinned)
+            o["pinned"] = true;
         arr.append(o);
     }
     QJsonObject root;
