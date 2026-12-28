@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 ApplicationWindow {
@@ -60,6 +61,20 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+Delete"; onActivated: { if (backend.padNames.length > 1) deleteDialog.openFor(backend.currentIndex) } }
     Shortcut { sequence: "Ctrl+Shift+P"; onActivated: backend.togglePin(backend.currentIndex) }
 
+    // Block-level formatting.
+    Shortcut { sequence: "Ctrl+Alt+1"; onActivated: formatter.setBlockHeading(pad.textDocument, pad.cursorPosition, 1) }
+    Shortcut { sequence: "Ctrl+Alt+2"; onActivated: formatter.setBlockHeading(pad.textDocument, pad.cursorPosition, 2) }
+    Shortcut { sequence: "Ctrl+Alt+3"; onActivated: formatter.setBlockHeading(pad.textDocument, pad.cursorPosition, 3) }
+    Shortcut { sequence: "Ctrl+Alt+0"; onActivated: formatter.setBlockHeading(pad.textDocument, pad.cursorPosition, 0) }
+    Shortcut { sequence: "Ctrl+Shift+8"; onActivated: formatter.setBlockList(pad.textDocument, pad.cursorPosition, 1) }
+    Shortcut { sequence: "Ctrl+Shift+7"; onActivated: formatter.setBlockList(pad.textDocument, pad.cursorPosition, 2) }
+    Shortcut { sequence: "Ctrl+Shift+9"; onActivated: formatter.toggleCheckItem(pad.textDocument, pad.cursorPosition) }
+    Shortcut { sequence: "Ctrl+H"; onActivated: formatter.toggleHighlight(pad.textDocument, pad.selectionStart, pad.selectionEnd, "#fff176") }
+    // Export the current pad as Markdown.
+    Shortcut { sequence: "Ctrl+E"; onActivated: exportDialog.open() }
+    // Open search across pads.
+    Shortcut { sequences: ["Ctrl+/", "Ctrl+F2"]; onActivated: search.open() }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -104,12 +119,28 @@ ApplicationWindow {
 
                 Button {
                     objectName: "aboutButton"
-                    text: qsTr("About")
-                    flat: true
+                    implicitHeight: 24
+                    implicitWidth: versionLabel.implicitWidth + 20
+                    padding: 0
                     focusPolicy: Qt.NoFocus
-                    font.pixelSize: 12
-                    implicitHeight: 28
-                    Material.roundedScale: Math.min(4, theme.radius)
+                    flat: true
+                    background: Rectangle {
+                        radius: 12
+                        color: parent.pressed ? Qt.darker(theme.accent, 1.2)
+                             : parent.hovered ? theme.accent
+                                              : Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.2)
+                        border.color: theme.accent
+                        border.width: 1
+                    }
+                    contentItem: Label {
+                        id: versionLabel
+                        text: "v" + Qt.application.version
+                        color: parent.hovered || parent.pressed ? theme.accentForeground : theme.accent
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
                     onClicked: aboutDialog.open()
                     ToolTip.text: qsTr("About Scratch (Ctrl+Shift+A)")
                     ToolTip.visible: hovered
@@ -285,11 +316,197 @@ ApplicationWindow {
             color: Qt.rgba(win.effectiveForeground.r, win.effectiveForeground.g, win.effectiveForeground.b, 0.1)
         }
 
-        // Content: pad + footer.
+        // Content: toolbar + pad + footer.
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
+
+            // Formatting toolbar.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                color: Qt.rgba(win.effectiveForeground.r, win.effectiveForeground.g, win.effectiveForeground.b, 0.035)
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    spacing: 2
+
+                    Repeater {
+                        model: [
+                            { label: "B",  action: "bold",   tip: qsTr("Bold the selection"),      bold: true,  italic: false },
+                            { label: "I",  action: "italic", tip: qsTr("Italic the selection"),    bold: false, italic: true },
+                            { label: "U",  action: "under",  tip: qsTr("Underline the selection"), bold: false, italic: false, underline: true }
+                        ]
+                        delegate: ToolButton {
+                            required property var modelData
+                            text: modelData.label
+                            focusPolicy: Qt.NoFocus
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            font.bold: modelData.bold === true
+                            font.italic: modelData.italic === true
+                            font.underline: modelData.underline === true
+                            ToolTip.text: modelData.tip
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 400
+                            onClicked: {
+                                if (modelData.action === "bold")
+                                    formatter.toggleBold(pad.textDocument, pad.selectionStart, pad.selectionEnd)
+                                else if (modelData.action === "italic")
+                                    formatter.toggleItalic(pad.textDocument, pad.selectionStart, pad.selectionEnd)
+                                else
+                                    formatter.toggleUnderline(pad.textDocument, pad.selectionStart, pad.selectionEnd)
+                            }
+                        }
+                    }
+
+                    Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: Qt.rgba(win.effectiveForeground.r, win.effectiveForeground.g, win.effectiveForeground.b, 0.12); Layout.leftMargin: 6; Layout.rightMargin: 6 }
+
+                    Repeater {
+                        model: [
+                            { label: "H1", level: 1, tip: qsTr("Heading 1") },
+                            { label: "H2", level: 2, tip: qsTr("Heading 2") },
+                            { label: "H3", level: 3, tip: qsTr("Heading 3") },
+                            { label: "¶",  level: 0, tip: qsTr("Paragraph") }
+                        ]
+                        delegate: ToolButton {
+                            required property var modelData
+                            text: modelData.label
+                            focusPolicy: Qt.NoFocus
+                            implicitWidth: 30
+                            implicitHeight: 28
+                            font.pixelSize: modelData.level === 0 ? 14 : 11
+                            font.bold: modelData.level > 0
+                            ToolTip.text: modelData.tip
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 400
+                            onClicked: formatter.setBlockHeading(pad.textDocument, pad.cursorPosition, modelData.level)
+                        }
+                    }
+
+                    Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: Qt.rgba(win.effectiveForeground.r, win.effectiveForeground.g, win.effectiveForeground.b, 0.12); Layout.leftMargin: 6; Layout.rightMargin: 6 }
+
+                    ToolButton {
+                        text: "•"
+                        focusPolicy: Qt.NoFocus
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        font.pixelSize: 18
+                        ToolTip.text: qsTr("Bulleted list")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        onClicked: formatter.setBlockList(pad.textDocument, pad.cursorPosition, 1)
+                    }
+                    ToolButton {
+                        text: "1."
+                        focusPolicy: Qt.NoFocus
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        font.pixelSize: 12
+                        ToolTip.text: qsTr("Numbered list")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        onClicked: formatter.setBlockList(pad.textDocument, pad.cursorPosition, 2)
+                    }
+                    ToolButton {
+                        text: "☐"
+                        focusPolicy: Qt.NoFocus
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        font.pixelSize: 15
+                        ToolTip.text: qsTr("Checklist item")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        onClicked: formatter.toggleCheckItem(pad.textDocument, pad.cursorPosition)
+                    }
+
+                    Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: Qt.rgba(win.effectiveForeground.r, win.effectiveForeground.g, win.effectiveForeground.b, 0.12); Layout.leftMargin: 6; Layout.rightMargin: 6 }
+
+                    ToolButton {
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        focusPolicy: Qt.NoFocus
+                        ToolTip.text: qsTr("Highlight")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        contentItem: Rectangle {
+                            anchors.centerIn: parent
+                            width: 16; height: 10; radius: 2
+                            color: "#fff176"
+                        }
+                        onClicked: formatter.toggleHighlight(pad.textDocument, pad.selectionStart, pad.selectionEnd, "#fff176")
+                    }
+
+                    // A small swatch picker for text color.
+                    Repeater {
+                        model: [
+                            { color: "",         tip: qsTr("Reset text color"), swatch: false },
+                            { color: "#ef5350",  tip: qsTr("Red text"),         swatch: true  },
+                            { color: "#42a5f5",  tip: qsTr("Blue text"),        swatch: true  },
+                            { color: "#66bb6a",  tip: qsTr("Green text"),       swatch: true  }
+                        ]
+                        delegate: ToolButton {
+                            required property var modelData
+                            implicitWidth: 24
+                            implicitHeight: 28
+                            focusPolicy: Qt.NoFocus
+                            ToolTip.text: modelData.tip
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 400
+                            contentItem: Item {
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    visible: modelData.swatch
+                                    width: 12; height: 12; radius: 6
+                                    color: modelData.color
+                                }
+                                Label {
+                                    anchors.centerIn: parent
+                                    visible: !modelData.swatch
+                                    text: "A"
+                                    color: win.effectiveForeground
+                                    font.pixelSize: 12
+                                }
+                            }
+                            onClicked: formatter.setTextColor(pad.textDocument, pad.selectionStart, pad.selectionEnd, modelData.color)
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    ToolButton {
+                        text: qsTr("Search")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 28
+                        font.pixelSize: 11
+                        ToolTip.text: qsTr("Search across pads (Ctrl+/)")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        onClicked: search.open()
+                    }
+                    ToolButton {
+                        text: qsTr("Export MD")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 28
+                        font.pixelSize: 11
+                        ToolTip.text: qsTr("Export as Markdown (Ctrl+E)")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        onClicked: exportDialog.open()
+                    }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: Qt.rgba(win.effectiveForeground.r, win.effectiveForeground.g, win.effectiveForeground.b, 0.08)
+                }
+            }
 
             ScrollView {
                 Layout.fillWidth: true
@@ -413,6 +630,14 @@ ApplicationWindow {
                     { keys: "F2",                action: qsTr("Rename the current pad") },
                     { keys: "Ctrl+Shift+Delete", action: qsTr("Delete the current pad") },
                     { keys: "Ctrl+Shift+P",      action: qsTr("Pin or unpin the pad") },
+                    { keys: "Ctrl+/",            action: qsTr("Search across pads") },
+                    { keys: "Ctrl+E",            action: qsTr("Export as Markdown") },
+                    { keys: "Ctrl+Alt+1/2/3",    action: qsTr("Heading 1, 2, or 3") },
+                    { keys: "Ctrl+Alt+0",        action: qsTr("Paragraph") },
+                    { keys: "Ctrl+Shift+8",      action: qsTr("Bulleted list") },
+                    { keys: "Ctrl+Shift+7",      action: qsTr("Numbered list") },
+                    { keys: "Ctrl+Shift+9",      action: qsTr("Checklist item") },
+                    { keys: "Ctrl+H",            action: qsTr("Highlight the selection") },
                     { keys: "Ctrl+Z",            action: qsTr("Undo") },
                     { keys: "Ctrl+Shift+Z",      action: qsTr("Redo") },
                     { keys: "Ctrl+B",            action: qsTr("Bold the selection") },
@@ -509,6 +734,105 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    // Search across pads.
+    Popup {
+        id: search
+        objectName: "searchPopup"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        padding: 16
+        width: 520
+        background: Rectangle {
+            color: win.effectiveBackground
+            border.color: theme.colors.selection
+            radius: theme.radius
+        }
+        property var results: []
+        function run() { results = backend.searchPads(searchField.text); }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 10
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Label {
+                text: qsTr("Search across pads")
+                color: win.effectiveForeground
+                font.bold: true
+            }
+            TextField {
+                id: searchField
+                objectName: "searchField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Type to filter pads by name or content")
+                color: win.effectiveForeground
+                onTextChanged: search.run()
+                onAccepted: {
+                    if (search.results.length > 0) {
+                        backend.currentIndex = search.results[0].index
+                        search.close()
+                    }
+                }
+            }
+            Label {
+                visible: search.results.length === 0 && searchField.text.length > 0
+                text: qsTr("No pad matched.")
+                color: win.effectiveForeground
+                opacity: 0.6
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(320, Math.max(0, search.results.length) * 48)
+                visible: search.results.length > 0
+                clip: true
+                model: search.results
+                spacing: 4
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: ListView.view.width
+                    highlighted: modelData.index === backend.currentIndex
+                    contentItem: ColumnLayout {
+                        spacing: 2
+                        Label {
+                            text: (modelData.pinned ? "★ " : "") + modelData.name
+                            color: win.effectiveForeground
+                            font.bold: true
+                        }
+                        Label {
+                            text: modelData.snippet
+                            color: win.effectiveForeground
+                            opacity: 0.7
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                        }
+                    }
+                    onClicked: {
+                        backend.currentIndex = modelData.index
+                        search.close()
+                    }
+                }
+            }
+        }
+    }
+
+    // Export current pad as Markdown.
+    FileDialog {
+        id: exportDialog
+        objectName: "exportDialog"
+        title: qsTr("Export %1 as Markdown").arg(backend.currentName)
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Markdown files (*.md)"), qsTr("All files (*)")]
+        defaultSuffix: "md"
+        currentFile: "file://" + (backend.currentName.length > 0
+            ? backend.currentName.replace(/[\/\\:*?\x22<>|]/g, "_") + ".md"
+            : "scratch.md")
+        onAccepted: backend.writeMarkdownTo(selectedFile)
     }
 
     // About popup.

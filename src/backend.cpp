@@ -9,6 +9,9 @@
 #include <QLocale>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTextDocument>
+#include <QTextDocumentFragment>
+#include <QUrl>
 #include <QUuid>
 
 namespace {
@@ -99,6 +102,8 @@ void Backend::setCurrentIndex(int index) {
     m_currentIndex = index;
     emit currentIndexChanged();
     emit htmlChanged();
+    emit fontFamilyChanged();
+    emit fontSizeChanged();
     saveManifest();
 }
 
@@ -232,6 +237,63 @@ void Backend::movePad(int from, int to) {
     saveManifest();
 }
 
+QVariantList Backend::searchPads(const QString &needle) const {
+    QVariantList out;
+    if (needle.trimmed().isEmpty())
+        return out;
+    const QString n = needle.trimmed();
+    for (int i = 0; i < m_pads.size(); ++i) {
+        const Pad &p = m_pads[i];
+        // Plain-text view of the pad (stripping HTML tags) for matching and
+        // for a readable snippet.
+        QTextDocument doc;
+        doc.setHtml(p.html);
+        const QString plain = doc.toPlainText();
+        const int idx = plain.indexOf(n, 0, Qt::CaseInsensitive);
+        if (idx < 0 && !p.name.contains(n, Qt::CaseInsensitive))
+            continue;
+        QString snippet;
+        if (idx >= 0) {
+            const int start = qMax(0, idx - 20);
+            const int end = qMin(plain.size(), idx + n.size() + 40);
+            snippet = (start > 0 ? QStringLiteral("…") : QString()) +
+                      plain.mid(start, end - start) +
+                      (end < plain.size() ? QStringLiteral("…") : QString());
+            snippet = snippet.simplified();
+        }
+        QVariantMap hit;
+        hit["index"] = i;
+        hit["name"] = p.name;
+        hit["pinned"] = p.pinned;
+        hit["snippet"] = snippet;
+        out.append(hit);
+    }
+    return out;
+}
+
+QString Backend::exportMarkdown() const {
+    if (m_currentIndex < 0 || m_currentIndex >= m_pads.size())
+        return QString();
+    QTextDocument doc;
+    doc.setHtml(m_pads[m_currentIndex].html);
+    // Qt 6's built-in MarkdownDialect is GitHub-flavored: tables, task lists,
+    // fenced code blocks, strikethrough.
+    return QStringLiteral("# ") + m_pads[m_currentIndex].name +
+           QStringLiteral("\n\n") +
+           doc.toMarkdown(QTextDocument::MarkdownDialectGitHub);
+}
+
+bool Backend::writeMarkdownTo(const QString &path) const {
+    QString actual = path;
+    if (actual.startsWith("file://"))
+        actual = QUrl(actual).toLocalFile();
+    QFile out(actual);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    out.write(exportMarkdown().toUtf8());
+    return true;
+}
+
 void Backend::nextPad() {
     if (m_pads.size() < 2)
         return;
@@ -244,7 +306,25 @@ void Backend::prevPad() {
     setCurrentIndex((m_currentIndex - 1 + m_pads.size()) % m_pads.size());
 }
 
+QString Backend::fontFamily() const {
+    if (m_currentIndex >= 0 && m_currentIndex < m_pads.size()) {
+        const QString pf = m_pads[m_currentIndex].fontFamily;
+        if (!pf.isEmpty())
+            return pf;
+    }
+    return m_fontFamily;
+}
+
 void Backend::setFontFamily(const QString &family) {
+    // Per-pad override; global default stays as the fallback for new pads.
+    if (m_currentIndex >= 0 && m_currentIndex < m_pads.size()) {
+        if (m_pads[m_currentIndex].fontFamily == family)
+            return;
+        m_pads[m_currentIndex].fontFamily = family;
+        saveManifest();
+        emit fontFamilyChanged();
+        return;
+    }
     if (m_fontFamily == family)
         return;
     m_fontFamily = family;
@@ -259,12 +339,29 @@ void Backend::cycleFontFamily() {
         QStringLiteral("serif"),
         QStringLiteral("monospace"),
     };
-    const int i = families.indexOf(m_fontFamily);
+    const int i = families.indexOf(fontFamily());
     setFontFamily(families.value((i + 1) % families.size()));
+}
+
+int Backend::fontSize() const {
+    if (m_currentIndex >= 0 && m_currentIndex < m_pads.size()) {
+        const int ps = m_pads[m_currentIndex].fontSize;
+        if (ps > 0)
+            return ps;
+    }
+    return m_fontSize;
 }
 
 void Backend::setFontSize(int size) {
     size = qBound(8, size, 48);
+    if (m_currentIndex >= 0 && m_currentIndex < m_pads.size()) {
+        if (m_pads[m_currentIndex].fontSize == size)
+            return;
+        m_pads[m_currentIndex].fontSize = size;
+        saveManifest();
+        emit fontSizeChanged();
+        return;
+    }
     if (m_fontSize == size)
         return;
     m_fontSize = size;
@@ -273,8 +370,21 @@ void Backend::setFontSize(int size) {
     emit fontSizeChanged();
 }
 
-void Backend::bumpFontSize(int delta) { setFontSize(m_fontSize + delta); }
-void Backend::resetFontSize() { setFontSize(16); }
+void Backend::bumpFontSize(int delta) { setFontSize(fontSize() + delta); }
+void Backend::resetFontSize() {
+    // Reset clears the pad-level override and falls back to the global default.
+    if (m_currentIndex >= 0 && m_currentIndex < m_pads.size()) {
+        if (m_pads[m_currentIndex].fontSize != 0 || !m_pads[m_currentIndex].fontFamily.isEmpty()) {
+            m_pads[m_currentIndex].fontSize = 0;
+            m_pads[m_currentIndex].fontFamily.clear();
+            saveManifest();
+            emit fontSizeChanged();
+            emit fontFamilyChanged();
+            return;
+        }
+    }
+    setFontSize(16);
+}
 
 void Backend::setInverted(bool inverted) {
     if (m_inverted == inverted)
@@ -315,6 +425,8 @@ void Backend::load() {
             p.id = o.value("id").toString();
             p.name = o.value("name").toString();
             p.pinned = o.value("pinned").toBool(false);
+            p.fontFamily = o.value("fontFamily").toString();
+            p.fontSize = o.value("fontSize").toInt(0);
             if (p.id.isEmpty() || p.name.isEmpty())
                 continue;
             QFile pf(padPath(p.id));
@@ -405,6 +517,10 @@ void Backend::saveManifest() {
         o["name"] = p.name;
         if (p.pinned)
             o["pinned"] = true;
+        if (!p.fontFamily.isEmpty())
+            o["fontFamily"] = p.fontFamily;
+        if (p.fontSize > 0)
+            o["fontSize"] = p.fontSize;
         arr.append(o);
     }
     QJsonObject root;

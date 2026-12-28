@@ -14,6 +14,10 @@ struct Pad {
     QString name;
     QString html;
     bool pinned = false;
+    // Optional per-pad overrides. Empty / 0 means fall back to the global
+    // defaults in settings.ini.
+    QString fontFamily;
+    int fontSize = 0;
 };
 
 // Holds every pad, which one is current, and the font / inverted preferences
@@ -51,12 +55,20 @@ public:
     Q_INVOKABLE void togglePin(int index);
     Q_INVOKABLE void movePad(int from, int to);
 
-    // Font prefs.
-    QString fontFamily() const { return m_fontFamily; }
+    // Search returns a list of {name, index, snippet} for pads whose
+    // plain text contains `needle` (case-insensitive).
+    Q_INVOKABLE QVariantList searchPads(const QString &needle) const;
+
+    // Dumps the current pad's QTextDocument as GitHub-flavored Markdown.
+    Q_INVOKABLE QString exportMarkdown() const;
+    Q_INVOKABLE bool writeMarkdownTo(const QString &path) const;
+
+    // Font prefs — resolve per-pad overrides, falling back to the global default.
+    QString fontFamily() const;
     void setFontFamily(const QString &family);
     Q_INVOKABLE void cycleFontFamily();
 
-    int fontSize() const { return m_fontSize; }
+    int fontSize() const;
     void setFontSize(int size);
     Q_INVOKABLE void bumpFontSize(int delta);
     Q_INVOKABLE void resetFontSize();
