@@ -87,18 +87,24 @@ ApplicationWindow {
                     }
                     Button {
                         objectName: "newPadButton"
-                        text: "+"
                         implicitWidth: 28
                         implicitHeight: 28
                         padding: 0
                         focusPolicy: Qt.NoFocus
-                        highlighted: true
-                        Material.accent: theme.accent
+                        flat: true
                         Material.roundedScale: Math.min(4, theme.radius)
+                        background: Rectangle {
+                            radius: Math.min(6, theme.radius)
+                            color: parent.pressed ? Qt.darker(theme.accent, 1.2)
+                                 : parent.hovered ? theme.accent
+                                                  : Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.18)
+                            border.color: theme.accent
+                            border.width: 1
+                        }
                         contentItem: Label {
                             text: "+"
-                            color: theme.accentForeground
-                            font.pixelSize: 16
+                            color: parent.hovered || parent.pressed ? theme.accentForeground : theme.accent
+                            font.pixelSize: 18
                             font.bold: true
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter

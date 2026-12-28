@@ -1,6 +1,6 @@
 # Scratch
 
-A persistent scratchpad for Omarchy. One window, one text, autosaved. Open it, type, close it; next time it is exactly as you left it.
+A persistent scratchpad for Omarchy. Many named pads in one window, autosaved. Open it, type, close it; next time it is exactly as you left it.
 
 ![Scratch on the default theme](docs/screenshot.png)
 
@@ -10,12 +10,16 @@ A persistent scratchpad for Omarchy. One window, one text, autosaved. Open it, t
 
 ## Why
 
-Every desktop has a text file you keep open "just to paste a thing into." Scratch is that file as a first-class app: one window, autosaved, keyboard-driven, theming and language pulled from Omarchy live, rich-text formatting without an editor's weight.
+Every desktop has a text file you keep open "just to paste a thing into." Scratch is that file as a first-class app: one window, many named pads in a sidebar, autosaved, keyboard-driven, theming and language pulled from Omarchy live, rich-text formatting without an editor's weight.
 
 ## Shortcuts
 
 | Key                   | Action                                   |
 | --------------------- | ---------------------------------------- |
+| Ctrl + N              | New pad                                  |
+| Ctrl + Tab / Ctrl + Shift + Tab | Next / previous pad            |
+| F2                    | Rename the current pad                   |
+| Ctrl + Shift + Delete | Delete the current pad (with confirm)    |
 | Ctrl + Z / Ctrl + Shift + Z | Undo / redo                        |
 | Ctrl + B / Ctrl + I / Ctrl + U | Bold / italic / underline the selection |
 | Ctrl + F              | Cycle sans → serif → monospace           |
@@ -30,7 +34,7 @@ Every desktop has a text file you keep open "just to paste a thing into." Scratc
 
 ![Shortcuts popup](docs/shortcuts.png)
 
-The pad lives at `~/.local/share/scratch/scratchpad.html`, with font preferences in `~/.local/share/scratch/settings.ini`. Writes are atomic (`QSaveFile`), so a crash while typing leaves the old version intact. An older plain-text pad (`scratchpad.txt`) is read and migrated once on first launch; the original file is left in place as a backup.
+Each pad is a separate HTML file under `~/.local/share/scratch/pads/`, with a `pads.json` manifest tracking the order and the active pad. Font preferences and the light/dark flip live in `~/.local/share/scratch/settings.ini`. Writes are atomic (`QSaveFile`), so a crash while typing leaves the old version intact. A pre-named-pads `scratchpad.html` (or the older `scratchpad.txt`) is read on first launch and migrated into one pad called "Scratch"; the original file is renamed `.bak` so nothing is lost.
 
 ## Install
 

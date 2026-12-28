@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and attach release tarball
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install git for the checkout
+        run: pacman -Syu --noconfirm --needed git
+
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        # Mirror test.yml until Scratch ships in omacom/omarchy-pkgs.
+        run: |
+          pacman -S --noconfirm --needed base-devel cmake dbus \
+            qt6-base qt6-declarative qt6-multimedia qt6-svg qt6-wayland
+
+      - name: Build
+        run: bin/build
+
+      - name: Stage release files
+        id: stage
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          STAGE="scratch-${VERSION}-linux-x86_64"
+          mkdir -p "${STAGE}/bin" "${STAGE}/share/applications" "${STAGE}/share/icons/hicolor/scalable/apps" "${STAGE}/share/licenses/scratch"
+          install -m755 build/scratch                    "${STAGE}/bin/scratch"
+          install -m644 share/scratch.desktop            "${STAGE}/share/applications/scratch.desktop"
+          install -m644 share/scratch.svg                "${STAGE}/share/icons/hicolor/scalable/apps/scratch.svg"
+          install -m644 LICENSE                          "${STAGE}/share/licenses/scratch/LICENSE"
+          install -m644 README.md                        "${STAGE}/README.md"
+          tar -czf "${STAGE}.tar.gz" "${STAGE}"
+          sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
+          echo "tarball=${STAGE}.tar.gz" >> "${GITHUB_OUTPUT}"
+          echo "checksum=${STAGE}.tar.gz.sha256" >> "${GITHUB_OUTPUT}"
+
+      - name: Attach to the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ steps.stage.outputs.tarball }}
+            ${{ steps.stage.outputs.checksum }}
+          fail_on_unmatched_files: true
